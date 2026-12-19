@@ -446,11 +446,14 @@ int background_functions(
 
   /* chi */
   if (pba->has_chi == _TRUE_) {
-    /* rho_chi = m_chi(phi) n_chi with n_chi ~ a^-3; Omega0_chi is normalised at phi_ini.
+    /* rho_chi = m_chi(phi, a) n_chi with n_chi ~ a^-3. Omega0_chi is normalised with the mass at phi_ini
+       and the initial coupling: the full G_S without a transition, zero coupling (m_chi = 1) with one.
        Without a scalar field (only allowed for beta = 0) the mass is constant. */
     double m_ratio = 1.;
+    double G_S_eff = G_S_effective(pba, a);
+    double G_S_ref = (pba->has_transition == _TRUE_) ? 0. : pba->G_S;
     if (pba->has_scf == _TRUE_) {
-      double m2_arg = 1. + 2.*sqrt(pba->G_S)*pvecback_B[pba->index_bi_phi_scf];
+      double m2_arg = 1. + 2.*sqrt(G_S_eff)*pvecback_B[pba->index_bi_phi_scf];
       /* The force on phi grows like 1/m_chi as m_chi -> 0, so the field runs into m_chi = 0 in finite
          time and the integrator stalls just before ("step size too small"). Stop with a clear message
          slightly before that point instead. */
@@ -458,9 +461,11 @@ int background_functions(
                  pba->error_message,
                  "m_chi^2 = 1 + 2 sqrt(G_S) phi = %e at a = %e: the field has driven the DM mass to (almost) zero (beta = %e too large for these initial conditions)",
                  m2_arg, a, pba->beta);
-      m_ratio = m_chi(pba, pvecback_B[pba->index_bi_phi_scf])/m_chi(pba, pba->phi_ini_scf);
+      m_ratio = m_chi(pba, G_S_eff, pvecback_B[pba->index_bi_phi_scf])/m_chi(pba, G_S_ref, pba->phi_ini_scf);
     }
     pvecback[pba->index_bg_rho_chi] = pba->Omega0_chi * m_ratio * pow(pba->H0,2) / pow(a,3);
+    if (pba->has_transition == _TRUE_)
+      pvecback[pba->index_bg_beta_eff] = 2.*G_S_eff;
     rho_tot += pvecback[pba->index_bg_rho_chi];
     p_tot += 0.;
     rho_m += pvecback[pba->index_bg_rho_chi];
@@ -1063,7 +1068,7 @@ int background_indices(
     pba->has_chi = _TRUE_;
 
   pba->has_transition = _FALSE_;
-  if (pba->z_tr != -1.)
+  if ((pba->has_chi == _TRUE_) && (pba->beta != 0.) && (pba->z_tr >= 0.))
     pba->has_transition = _TRUE_;
   
   /* LONG RANGE END */
@@ -1094,6 +1099,8 @@ int background_indices(
   /* LONG RANGE START */
   /* - index for rho_chi */
   class_define_index(pba->index_bg_rho_chi,pba->has_chi,index_bg,1);
+  /* - index for the effective coupling, when it switches on at z_tr */
+  class_define_index(pba->index_bg_beta_eff,pba->has_transition,index_bg,1);
   /* LONG RANGE END */
 
   /* - index for rho_idm  */
@@ -2498,6 +2505,7 @@ int background_output_titles(
   class_store_columntitle(titles,"(.)rho_cdm",pba->has_cdm);
   /* LONG RANGE START */
   class_store_columntitle(titles,"(.)rho_chi",pba->has_chi);
+  class_store_columntitle(titles,"beta_eff",pba->has_transition);
   /* LONG RANGE START */
   class_store_columntitle(titles,"(.)rho_idm",pba->has_idm);
   if (pba->has_ncdm == _TRUE_) {
@@ -2576,6 +2584,7 @@ int background_output_data(
     class_store_double(dataptr,pvecback[pba->index_bg_rho_cdm],pba->has_cdm,storeidx);
     /* LONG RANGE START */
     class_store_double(dataptr,pvecback[pba->index_bg_rho_chi],pba->has_chi,storeidx);
+    class_store_double(dataptr,pvecback[pba->index_bg_beta_eff],pba->has_transition,storeidx);
     /* LONG RANGE END */
     class_store_double(dataptr,pvecback[pba->index_bg_rho_idm],pba->has_idm,storeidx);
     if (pba->has_ncdm == _TRUE_) {
@@ -2734,11 +2743,12 @@ int background_derivs(
     /* LONG RANGE START */
     // add the coupling term to the scalar field equations if beta != 0
     if (pba->beta != 0.0) {
-      double dlogm_chi_val = dlogm_chi(pba, phi);
+      double G_S_eff = G_S_effective(pba, a);
+      double dlogm_chi_val = dlogm_chi(pba, G_S_eff, phi);
 
       // Coupling pre-factor
       double rho_chi = pvecback[pba->index_bg_rho_chi];
-      double prefactor = 3*sqrt(pba->G_S); 
+      double prefactor = 3*sqrt(G_S_eff);
       double coupling_term = prefactor * dlogm_chi_val * rho_chi;
 
       dy[pba->index_bi_phi_prime_scf] += -a * coupling_term / H;
@@ -3103,23 +3113,64 @@ double ddV_scf(
 
 /* AG: Mass of the DM particles as function of the scalar field value */
 
+/* The coupling G_S enters as an argument so that it can be the time-dependent G_S_eff(a).
+   As before, dlogm_chi and ddlogm_chi omit the factors sqrt(G_S) and G_S:
+   dln m/dphi = sqrt(G_S) dlogm_chi, d^2ln m/dphi^2 = G_S ddlogm_chi. */
+
 double m_chi(
              struct background *pba,
+             double G_S,
              double phi) {
 
-  return sqrt(1+2*sqrt(pba->G_S)*phi); // This is the mass for a scalar DM particle
-  //return 1+sqrt(pba->G_S)*phi; // This is the mass for a fermion DM particle
+  return sqrt(1+2*sqrt(G_S)*phi); // This is the mass for a scalar DM particle
+  //return 1+sqrt(G_S)*phi; // This is the mass for a fermion DM particle
 }
 
-double dlogm_chi(struct background *pba, double phi) {
-  double denom = 1 + 2 * sqrt(pba->G_S) * phi; // for a scalar DM particle
-  //double denom = 1 + sqrt(pba->G_S) * phi; // for a fermion DM particle
-  return 1.0 / denom; 
+double dlogm_chi(struct background *pba, double G_S, double phi) {
+  double denom = 1 + 2 * sqrt(G_S) * phi; // for a scalar DM particle
+  //double denom = 1 + sqrt(G_S) * phi; // for a fermion DM particle
+  return 1.0 / denom;
 
 }
 
-double ddlogm_chi(struct background *pba, double phi) {
-  return -2/pow((1+2*sqrt(pba->G_S)*phi), 2); // for a scalar DM particle
+double ddlogm_chi(struct background *pba, double G_S, double phi) {
+  return -2/pow((1+2*sqrt(G_S)*phi), 2); // for a scalar DM particle
+}
+
+/* Transition of the coupling. Without a transition G_S_eff = G_S at all times. With one, the coupling
+   is off before z_tr and switches on smoothly over 2w in x = ln(a):
+     G_S_eff = G_S T(x),  T = (1 - cos(pi (x - x_tr)/(2w)))/2 = sin^2(pi (x - x_tr)/(4w)),
+   i.e. the cosine transition, whose derivative vanishes at both ends. We work with
+   sqrt(G_S_eff) = sqrt(G_S) sin(pi (x - x_tr)/(4w)), whose derivative stays finite when the coupling
+   starts, as needed for the explicit time dependence of beta in the perturbation equations. */
+
+double sqrt_G_S_effective(struct background *pba, double a) {
+  double u;
+  if (pba->has_transition == _FALSE_)
+    return sqrt(pba->G_S);
+  u = (log(a) + log(1.+pba->z_tr)) / (2.*pba->z_tr_width); /* (x - x_tr)/(2w) */
+  if (u <= 0.)
+    return 0.;
+  if (u >= 1.)
+    return sqrt(pba->G_S);
+  return sqrt(pba->G_S) * sin(_PI_*u/2.);
+}
+
+double dsqrt_G_S_effective_dloga(struct background *pba, double a) {
+  double u;
+  if (pba->has_transition == _FALSE_)
+    return 0.;
+  u = (log(a) + log(1.+pba->z_tr)) / (2.*pba->z_tr_width);
+  if ((u <= 0.) || (u >= 1.))
+    return 0.;
+  return sqrt(pba->G_S) * cos(_PI_*u/2.) * _PI_/(4.*pba->z_tr_width);
+}
+
+double G_S_effective(struct background *pba, double a) {
+  double s = sqrt_G_S_effective(pba, a);
+  if (s == sqrt(pba->G_S))
+    return pba->G_S; /* exactly G_S (not s*s) when the coupling is fully on, so that runs without a transition match the constant-coupling code bit for bit */
+  return s*s;
 }
 
 /* LONG RANGE END */
