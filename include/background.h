@@ -130,7 +130,8 @@ struct background
 
   double beta; /**< \f$ \beta \f$: coupling constant for interacting scalar field with DM */
   double G_S; /**< \f$ G_S \f$: Similar to G_N, defined via relation to beta as beta = G_S/(4 pi G_N) */
-  double z_tr; /**< \f$ z_{tr} \f$: transition redshift */
+  double z_tr; /**< \f$ z_{tr} \f$: redshift at which the coupling starts to switch on (< 0: no transition, coupling always on) */
+  double z_tr_width; /**< width w of the transition in ln(a): the coupling goes from 0 to its full value between ln(a_tr) and ln(a_tr) + 2w */
 
   /** LONG RANGE END */
 
@@ -183,6 +184,7 @@ struct background
   int index_bg_rho_cdm;       /**< cdm density */
   /* LONG RANGE START*/
   int index_bg_rho_chi;       /**< chi density */
+  int index_bg_beta_eff;      /**< effective coupling beta_eff(a) = 2 G_S_eff(a) (only with a transition) */
 
   /* LONG RANGE END  */
   int index_bg_rho_idm;       /**< idm density */
@@ -315,7 +317,7 @@ struct background
 
   /* LONG RANGE START */
   short has_chi;       /**< presence of interacting dark matter (long range)? */
-  short has_transition; /**< presence of transition from zero beta to non-zero? */
+  short has_transition; /**< does the coupling switch on at z_tr (instead of being on at all times)? */
   /* LONG RANGE END   */
 
   //@}
@@ -590,18 +592,36 @@ extern "C" {
 
   double m_chi(
                struct background *pba,
+               double G_S,
                double phi
                );
 
   double dlogm_chi(
                   struct background *pba,
+                  double G_S,
                   double phi
                   );
 
   double ddlogm_chi(
                   struct background *pba,
+                  double G_S,
                   double phi
                   );
+
+  double sqrt_G_S_effective(
+                            struct background *pba,
+                            double a
+                            );
+
+  double dsqrt_G_S_effective_dloga(
+                                   struct background *pba,
+                                   double a
+                                   );
+
+  double G_S_effective(
+                       struct background *pba,
+                       double a
+                       );
 
   /** Coupling between scalar field and matter **/
   double Q_scf(

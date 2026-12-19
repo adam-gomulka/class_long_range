@@ -1223,6 +1223,7 @@ int perturbations_indices(
   ppt->has_source_theta_b = _FALSE_;
   ppt->has_source_theta_cdm = _FALSE_;
   ppt->has_source_theta_idm = _FALSE_;
+  ppt->has_source_theta_chi = _FALSE_; /* LONG RANGE: was left uninitialised */
   ppt->has_source_theta_dcdm = _FALSE_;
   ppt->has_source_theta_fld = _FALSE_;
   ppt->has_source_theta_scf = _FALSE_;
@@ -5896,7 +5897,7 @@ int perturbations_initial_conditions(struct precision * ppr,
           // AG: Need to check if this is correct!!! 
           ppw->pv->y[ppw->pv->index_pt_phi_prime_scf] += 
             //-a*a*3.*sqrt(pba->G_S)*ppw->pvecback[pba->index_bg_rho_chi]*dlogm_chi(pba, ppw->pvecback[pba->index_bg_phi_scf])*3.*a_prime_over_a*alpha // AG: I think this term is already accounted for in 
-            - 3.*a*a*sqrt(pba->G_S)*ppw->pvecback[pba->index_bg_rho_chi]*dlogm_chi(pba, ppw->pvecback[pba->index_bg_phi_scf])*alpha;
+            - 3.*a*a*sqrt(G_S_effective(pba,a))*ppw->pvecback[pba->index_bg_rho_chi]*dlogm_chi(pba, G_S_effective(pba,a), ppw->pvecback[pba->index_bg_phi_scf])*alpha;
         }
         /* LONG RANGE END */
       }
@@ -9592,46 +9593,45 @@ int perturbations_derivs(double tau,
 
     if (pba->has_chi == _TRUE_) {
 
+      /* Coupling quantities. With a transition (z_tr >= 0) the coupling depends explicitly on time,
+         sqrt(G_S_eff(a)) = s(a), and beta = dln m/dphi = s/(1+2 s phi) picks up the partial derivatives
+           d beta/d tau|_phi  = (ds/dtau)/(1+2 s phi)^2           (enters delta_chi through d(beta dphi)/dtau)
+           d ln m/d tau|_phi  = phi (ds/dtau)/(1+2 s phi)          (enters theta_chi as -dln m/dtau theta)
+         Without a transition ds/dtau = 0 and the equations reduce to the constant-coupling ones. */
+      double chi_dlogm = 0., chi_s = 0., chi_beta = 0., chi_beta_phi = 0., chi_dbeta_dtau = 0., chi_dlogm_dtau = 0.;
+      if (pba->beta != 0.0) {
+        double phi_bg = pvecback[pba->index_bg_phi_scf];
+        double G_S_eff = G_S_effective(pba, a);
+        double s_eff = sqrt(G_S_eff);
+        double ds_dtau = dsqrt_G_S_effective_dloga(pba, a)*a_prime_over_a;
+        chi_dlogm = dlogm_chi(pba, G_S_eff, phi_bg);
+        chi_s = s_eff;
+        chi_beta = chi_dlogm * s_eff;                                 /* dln m/dphi */
+        chi_beta_phi = ddlogm_chi(pba, G_S_eff, phi_bg) * G_S_eff;    /* d^2ln m/dphi^2 */
+        chi_dbeta_dtau = ds_dtau/pow(1.+2.*s_eff*phi_bg, 2);
+        chi_dlogm_dtau = phi_bg*ds_dtau/(1.+2.*s_eff*phi_bg);
+      }
+
       /** - ----> newtonian gauge: chi density and velocity */
 
       if (ppt->gauge == newtonian) {
         dy[pv->index_pt_delta_chi] = -(y[pv->index_pt_theta_chi]+metric_continuity); /* chi density */
-
-        if (pba->beta != 0.0) {
-          double coupling_term_1 = dlogm_chi(pba, pvecback[pba->index_bg_phi_scf]) * sqrt(pba->G_S) * y[pv->index_pt_phi_prime_scf];
-          double coupling_term_2 = ddlogm_chi(pba, pvecback[pba->index_bg_phi_scf]) * pba->G_S * pvecback[pba->index_bg_phi_prime_scf] * y[pv->index_pt_phi_scf];
-          dy[pv->index_pt_delta_chi] += coupling_term_1 + coupling_term_2;
-        }
-
         dy[pv->index_pt_theta_chi] = - a_prime_over_a*y[pv->index_pt_theta_chi] + metric_euler; /* chi velocity */
-
-        if (pba->beta != 0.0) {
-          /* Add coupling terms separately */
-          double hubble_coupling = -dlogm_chi(pba, pvecback[pba->index_bg_phi_scf])*sqrt(pba->G_S)*pvecback[pba->index_bg_phi_prime_scf] * y[pv->index_pt_theta_chi];
-          double metric_coupling = +k2*dlogm_chi(pba, pvecback[pba->index_bg_phi_scf]) * sqrt(pba->G_S) * y[pv->index_pt_phi_scf];
-          //printf("Hubble coupling: %e, Metric coupling: %e\n", hubble_coupling, metric_coupling);
-                  
-          dy[pv->index_pt_theta_chi] += hubble_coupling + metric_coupling;
-        }
-      
       }
 
       /** - ----> synchronous gauge: chi density and velocity */
 
       if (ppt->gauge == synchronous) {
         dy[pv->index_pt_delta_chi] = -(y[pv->index_pt_theta_chi]+metric_continuity); /* chi density */
-        if (pba->beta != 0.0) {
-          double coupling_term_1 = dlogm_chi(pba, pvecback[pba->index_bg_phi_scf]) * sqrt(pba->G_S) * y[pv->index_pt_phi_prime_scf];
-          double coupling_term_2 = ddlogm_chi(pba, pvecback[pba->index_bg_phi_scf]) * pba->G_S * pvecback[pba->index_bg_phi_prime_scf] * y[pv->index_pt_phi_scf];
-          dy[pv->index_pt_delta_chi] += coupling_term_1 + coupling_term_2;
-        }
         dy[pv->index_pt_theta_chi] = - a_prime_over_a*y[pv->index_pt_theta_chi]+metric_euler; /* chi velocity */
-        if (pba->beta != 0.0) {
-          /* Add coupling terms separately */
-          double hubble_coupling = -dlogm_chi(pba, pvecback[pba->index_bg_phi_scf])*sqrt(pba->G_S)*pvecback[pba->index_bg_phi_prime_scf] * y[pv->index_pt_theta_chi];
-          double metric_coupling = +k2*dlogm_chi(pba, pvecback[pba->index_bg_phi_scf]) * sqrt(pba->G_S) * y[pv->index_pt_phi_scf];
-          dy[pv->index_pt_theta_chi] += hubble_coupling + metric_coupling;
-        }
+      }
+
+      /* coupling terms (same form in both gauges; the newtonian gauge is refused for beta != 0) */
+      if (pba->beta != 0.0) {
+        dy[pv->index_pt_delta_chi] += chi_beta * y[pv->index_pt_phi_prime_scf]
+          + (chi_beta_phi * pvecback[pba->index_bg_phi_prime_scf] + chi_dbeta_dtau) * y[pv->index_pt_phi_scf];
+        dy[pv->index_pt_theta_chi] += -(chi_beta * pvecback[pba->index_bg_phi_prime_scf] + chi_dlogm_dtau) * y[pv->index_pt_theta_chi]
+          + k2 * chi_dlogm * chi_s * y[pv->index_pt_phi_scf];
       }
     }
 
@@ -9656,8 +9656,8 @@ int perturbations_derivs(double tau,
 
         if (pba->has_chi == _TRUE_ && pba->beta != 0.0) {
           dy[pv->index_pt_phi_prime_scf] += 
-          - 3* a2 * sqrt(pba->G_S)*pvecback[pba->index_bg_rho_chi]*dlogm_chi(pba, pvecback[pba->index_bg_phi_scf])*y[pv->index_pt_delta_chi] // factor of three appears due to units in which rho and G_S are written i.e.
-          - 3* a2 * pba->G_S*pvecback[pba->index_bg_rho_chi]*ddlogm_chi(pba, pvecback[pba->index_bg_phi_scf])*y[pv->index_pt_phi_scf]; // \rho^{class} = 1/(3 m_{pl}^2) \rho^{physical} and G_S^class = G_S^physical*(m_{pl}^2)
+          - 3* a2 * sqrt(G_S_effective(pba,a))*pvecback[pba->index_bg_rho_chi]*dlogm_chi(pba, G_S_effective(pba,a), pvecback[pba->index_bg_phi_scf])*y[pv->index_pt_delta_chi] // factor of three appears due to units in which rho and G_S are written i.e.
+          - 3* a2 * G_S_effective(pba,a)*pvecback[pba->index_bg_rho_chi]*ddlogm_chi(pba, G_S_effective(pba,a), pvecback[pba->index_bg_phi_scf])*y[pv->index_pt_phi_scf]; // \rho^{class} = 1/(3 m_{pl}^2) \rho^{physical} and G_S^class = G_S^physical*(m_{pl}^2)
         }
       //}
 

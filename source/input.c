@@ -3287,6 +3287,13 @@ int input_read_parameters_species(struct file_content * pfc,
   class_read_double("beta", pba->beta);
   pba->G_S = pba->beta/2; // In units of 1/M_pl^2; G_S = beta * 4*_PI_*_G_ = beta/2 * 1/m_Pl^2 where m_Pl = 1/sqrt(8*_PI_*_G_) is the reduced Planck mass;
   class_test(pba->beta < 0., errmsg, "beta = %e < 0 is not allowed (G_S = beta/2 enters through sqrt(G_S)).", pba->beta);
+  /* Optional transition: the coupling is off before z_tr and switches on smoothly between ln(a_tr) and
+     ln(a_tr) + 2*z_tr_width (see sqrt_G_S_effective in background.c). z_tr < 0 (default) means the
+     coupling is on at all times. */
+  class_read_double("z_tr", pba->z_tr);
+  class_read_double("z_tr_width", pba->z_tr_width);
+  class_test(pba->z_tr_width <= 0., errmsg, "z_tr_width = %e must be > 0 (it is a width in ln(a))", pba->z_tr_width);
+  class_test((pba->z_tr >= 0.) && (pba->beta == 0.), errmsg, "z_tr = %e is set but beta = 0: there is no coupling to switch on", pba->z_tr);
 
   /* LONG RANGE END */
 
@@ -3461,14 +3468,20 @@ int input_read_parameters_species(struct file_content * pfc,
         pba->phi_prime_ini_scf = pba->scf_parameters[pba->scf_parameters_size-1];
         }
         /* LONG RANGE START */
-        else { 
+        else if (pba->z_tr >= 0.) {
+          /* With a transition the coupling is off at early times: the (light) field starts at rest. The last
+             entry of scf_parameters is not used. */
+          pba->phi_ini_scf = 1/sqrt(pba->G_S)*pba->scf_parameters[pba->scf_parameters_size-2]; // s_ini*1/sqrt(G_S)
+          pba->phi_prime_ini_scf = 0.;
+        }
+        else {
           pba->phi_ini_scf = 1/sqrt(pba->G_S)*pba->scf_parameters[pba->scf_parameters_size-2]; // s_ini*1/sqrt(G_S)
           /* Radiation-era attractor of phi'' + 2 (a'/a) phi' = -3 a^2 (dln m/dphi) rho_chi, with
              a = H0 sqrt(Omega_r) tau and rho_chi = Omega_chi H0^2 / a^3: phi' = const =
              -(3/2) (dln m/dphi) Omega_chi H0 / sqrt(Omega_r), where dln m/dphi = sqrt(G_S)*dlogm_chi.
              The last entry of scf_parameters multiplies this value (1 = on the attractor). */
           pba->phi_prime_ini_scf = pba->scf_parameters[pba->scf_parameters_size-1]
-            *(-1.5)*sqrt(pba->G_S)*dlogm_chi(pba, pba->phi_ini_scf)
+            *(-1.5)*sqrt(pba->G_S)*dlogm_chi(pba, pba->G_S, pba->phi_ini_scf)
             *pba->Omega0_chi*pba->H0/sqrt(pba->Omega0_g+pba->Omega0_ur);
         }
         /* LONG RANGE END   */
@@ -6067,7 +6080,8 @@ int input_default_params(struct background *pba,
   /** 10 Interacting DM (long range) */
   pba->Omega0_chi = 0.;
   pba->beta = 0.;
-  pba->z_tr = -1.; /* no transition (not implemented yet) */
+  pba->z_tr = -1.; /* no transition: the coupling is on at all times */
+  pba->z_tr_width = 0.01; /* the transition takes 2*z_tr_width in ln(a) */
 
   /**
    * Deafult to input_read_parameters_heating
