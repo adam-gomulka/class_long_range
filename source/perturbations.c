@@ -739,6 +739,16 @@ int perturbations_init(
              ppt->error_message,
              "In the synchronous gauge, it is not self-consistent to assume no CDM: the later is used to define the initial timelike hypersurface. You can either add a negligible amount of CDM, or switch to newtonian gauge");
 
+  /* LONG RANGE START */
+  /* The perturbed Klein-Gordon equation in perturbations_derivs() is the synchronous-gauge one. In the
+     newtonian gauge it misses +phi'(psi' + 3 phi_N') - 2 a^2 psi (V' + 3 (dln m/dphi) rho_chi), which
+     changes the C_l and P(k) by O(1) on large scales once beta != 0. Until those terms are coded
+     (psi' is not available in CLASS), only the synchronous gauge is allowed. */
+  class_test((ppt->gauge == newtonian) && (pba->has_scf == _TRUE_) && (pba->beta != 0.),
+             ppt->error_message,
+             "beta != 0 is only implemented in the synchronous gauge: set gauge = synchronous (keep a negligible Omega_cdm, e.g. 1e-5)");
+  /* LONG RANGE END */
+
   class_test ((ppr->tight_coupling_approximation < first_order_MB) ||
               (ppr->tight_coupling_approximation > compromise_CLASS),
               ppt->error_message,
@@ -5557,8 +5567,11 @@ int perturbations_initial_conditions(struct precision * ppr,
 
          /* LONG RANGE START */
         if (pba->has_chi == _TRUE_ && pba->beta != 0.0) {
-          ppw->pv->y[ppw->pv->index_pt_phi_scf] = 3*ppw->pv->y[ppw->pv->index_pt_theta_g]*ppw->pvecback[pba->index_bg_phi_prime_scf]/k/k;
-          //1/4.*ppw->pvecback[pba->index_bg_phi_prime_scf]*tau*ppw->pv->y[ppw->pv->index_pt_delta_g];
+          /* Super-horizon growing solution of the perturbed KG equation in the radiation era with the
+             background on its attractor (phi' = const), sourced by h'/2 phi' and by the coupling to
+             delta_chi = 3/4 delta_g: delta_phi = phi' tau delta_g / 4, delta_phi' = 3/4 phi' delta_g
+             (the two are consistent: delta_phi ~ tau^3, delta_phi' = 3 delta_phi / tau). */
+          ppw->pv->y[ppw->pv->index_pt_phi_scf] = 0.25*ppw->pvecback[pba->index_bg_phi_prime_scf]*tau*ppw->pv->y[ppw->pv->index_pt_delta_g];
           ppw->pv->y[ppw->pv->index_pt_phi_prime_scf] = 3./4.*ppw->pvecback[pba->index_bg_phi_prime_scf]*ppw->pv->y[ppw->pv->index_pt_delta_g];
         }
         /* LONG RANGE END */

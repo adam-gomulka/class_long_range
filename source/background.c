@@ -446,7 +446,21 @@ int background_functions(
 
   /* chi */
   if (pba->has_chi == _TRUE_) {
-    pvecback[pba->index_bg_rho_chi] = pba->Omega0_chi * (m_chi(pba, pvecback_B[pba->index_bi_phi_scf])/m_chi(pba, pba->phi_ini_scf)) *pow(pba->H0,2) / pow(a,3);
+    /* rho_chi = m_chi(phi) n_chi with n_chi ~ a^-3; Omega0_chi is normalised at phi_ini.
+       Without a scalar field (only allowed for beta = 0) the mass is constant. */
+    double m_ratio = 1.;
+    if (pba->has_scf == _TRUE_) {
+      double m2_arg = 1. + 2.*sqrt(pba->G_S)*pvecback_B[pba->index_bi_phi_scf];
+      /* The force on phi grows like 1/m_chi as m_chi -> 0, so the field runs into m_chi = 0 in finite
+         time and the integrator stalls just before ("step size too small"). Stop with a clear message
+         slightly before that point instead. */
+      class_test(m2_arg < 1.e-8,
+                 pba->error_message,
+                 "m_chi^2 = 1 + 2 sqrt(G_S) phi = %e at a = %e: the field has driven the DM mass to (almost) zero (beta = %e too large for these initial conditions)",
+                 m2_arg, a, pba->beta);
+      m_ratio = m_chi(pba, pvecback_B[pba->index_bi_phi_scf])/m_chi(pba, pba->phi_ini_scf);
+    }
+    pvecback[pba->index_bg_rho_chi] = pba->Omega0_chi * m_ratio * pow(pba->H0,2) / pow(a,3);
     rho_tot += pvecback[pba->index_bg_rho_chi];
     p_tot += 0.;
     rho_m += pvecback[pba->index_bg_rho_chi];
@@ -885,9 +899,9 @@ int background_free(
              pba->error_message,
              pba->error_message);
 
-  // class_call(background_free_input(pba),
-  //            pba->error_message,
-  //            pba->error_message);
+  class_call(background_free_input(pba),
+             pba->error_message,
+             pba->error_message);
 
   pba->is_allocated = _FALSE_;
 
@@ -963,11 +977,11 @@ int background_free_input(
       free(pba->ncdm_psd_parameters);
   }
 
-  // if (pba->Omega0_scf != 0.) {
-  //   if (pba->scf_parameters != NULL)
-  //     free(pba->scf_parameters);
-  // }
-  
+  if (pba->Omega0_scf != 0.) {
+    if (pba->scf_parameters != NULL)
+      free(pba->scf_parameters);
+  }
+
   return _SUCCESS_;
 }
 
@@ -1048,6 +1062,7 @@ int background_indices(
   if (pba->Omega0_chi != 0.)
     pba->has_chi = _TRUE_;
 
+  pba->has_transition = _FALSE_;
   if (pba->z_tr != -1.)
     pba->has_transition = _TRUE_;
   
